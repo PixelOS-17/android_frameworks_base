@@ -680,6 +680,8 @@ android_library {
         "personalcontext_ace_common",
         "personalcontext_ace_visualizer",
         "setupcompat",
+        "smartspace-proto-java",
+        "smartspace-proto-lite-java",
         "tracinglib-platform",
         "uilatencystats_flags_core_java_lib",
         "usertypelib",
