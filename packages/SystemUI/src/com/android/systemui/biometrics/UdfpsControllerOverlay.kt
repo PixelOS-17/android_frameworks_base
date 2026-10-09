@@ -367,7 +367,9 @@ constructor(
         }
         udfpsOverlayInteractor.stopHandlingTouches()
         udfpsDisplayModeProvider.disable(null)
-        udfpsHelper?.removeDimLayer()
+        if (wasShowing) {
+            udfpsHelper?.removeDimLayer()
+        }
         val touchListenerToRemove = overlayTouchListener
         getTouchOverlay()?.let { view ->
             if (UdfpsDedicatedWindowThread.isEnabled) {
