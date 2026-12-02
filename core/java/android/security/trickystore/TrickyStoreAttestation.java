@@ -16,17 +16,17 @@
 
 package android.security.trickystore;
 
-/**
- * @hide
- */
+import android.annotation.Hide;
+
+@Hide
 public final class TrickyStoreAttestation {
     /** Settings.System key written by the Attestation switch. */
     public static final String ENABLED_SETTING = "spoof_trickystore_enabled";
 
     /**
      * One user's Settings.System value. Throw when the lookup itself fails.
-     * @hide
      */
+    @Hide
     public interface SettingReader {
         String get(int userId);
     }
@@ -35,8 +35,8 @@ public final class TrickyStoreAttestation {
 
     /**
      * Unset stays enabled. Explicit {@code 0} is off. A failed lookup is off.
-     * @hide
      */
+    @Hide
     public static boolean isEnabled(String rawValue, boolean lookupSucceeded) {
         if (!lookupSucceeded) {
             return false;
@@ -47,7 +47,7 @@ public final class TrickyStoreAttestation {
         return !"0".equals(rawValue);
     }
 
-    /** @hide */
+    @Hide
     public static boolean isEnabled(SettingReader reader, int userId) {
         if (reader == null) {
             return false;

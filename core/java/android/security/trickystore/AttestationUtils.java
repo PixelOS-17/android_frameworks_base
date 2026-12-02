@@ -1,5 +1,6 @@
 package android.security.trickystore;
 
+import android.annotation.Hide;
 import android.hardware.security.keymint.Tag;
 import android.os.Build;
 import android.security.KeyStore2;
@@ -23,9 +24,7 @@ import java.nio.file.Files;
 import java.security.*;
 import java.security.cert.*;
 
-/**
- * @hide
- */
+@Hide
 public final class AttestationUtils {
     private static final String TAG = "AttestationUtils";
 
