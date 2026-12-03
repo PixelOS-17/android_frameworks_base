@@ -20,6 +20,7 @@ import android.content.testableContext
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.lifecycle.activateIn
+import com.android.systemui.statusbar.policy.fakeBluetoothController
 import com.android.systemui.statusbar.policy.bluetooth.domain.interactor.bluetoothConnectionStatusInteractor
 
 val Kosmos.bluetoothIconViewModel: BluetoothIconViewModel by
@@ -27,6 +28,7 @@ val Kosmos.bluetoothIconViewModel: BluetoothIconViewModel by
         BluetoothIconViewModel(
                 context = testableContext,
                 interactor = bluetoothConnectionStatusInteractor,
+                bluetoothController = fakeBluetoothController,
             )
             .apply { activateIn(testScope) }
     }
