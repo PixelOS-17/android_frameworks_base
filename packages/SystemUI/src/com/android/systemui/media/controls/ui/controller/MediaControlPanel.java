@@ -574,10 +574,7 @@ public class MediaControlPanel {
             mMediaViewController.refreshState();
         }
 
-        final boolean isTurbulenceNoiseEnabled = mContext.getResources().getBoolean(
-                R.bool.config_turbulenceNoise);
-
-        if (isTurbulenceNoiseEnabled && shouldPlayTurbulenceNoise()) {
+        if (shouldPlayTurbulenceNoise()) {
             // Need to create the config here to get the correct view size and color.
             if (mTurbulenceNoiseAnimationConfig == null) {
                 mTurbulenceNoiseAnimationConfig =
