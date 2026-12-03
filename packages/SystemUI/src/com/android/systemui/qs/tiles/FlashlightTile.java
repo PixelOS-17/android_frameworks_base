@@ -98,7 +98,7 @@ public class FlashlightTile extends QSTileImpl<BooleanState> implements
     @Override
     public BooleanState newTileState() {
         BooleanState state = new BooleanState();
-        state.handlesLongClick = true;
+        state.handlesLongClick = false;
         return state;
     }
 
