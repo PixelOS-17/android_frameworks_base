@@ -25,8 +25,12 @@ import android.view.MotionEvent
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.shared.flag.SceneContainerFlag
+import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.phone.CentralSurfaces
+import dagger.Lazy
 import javax.inject.Inject
 
 @SysUISingleton
@@ -36,6 +40,7 @@ class QQSGestureListener @Inject constructor(
         private val powerManager: PowerManager,
         private val statusBarStateController: StatusBarStateController,
         private val centralSurfaces: CentralSurfaces,
+        private val sceneInteractor: Lazy<SceneInteractor>,
 ) : GestureDetector.SimpleOnGestureListener() {
 
     private var doubleTapToSleepEnabled = false
@@ -68,7 +73,7 @@ class QQSGestureListener @Inject constructor(
                 doubleTapToSleepEnabled &&
                 (e.getY() < quickQsOffsetHeight ||
                     statusBarStateController.getState() == StatusBarState.KEYGUARD &&
-                        !centralSurfaces.isBouncerShowing()) &&
+                        !isBouncerShowing()) &&
                 !falsingManager.isFalseDoubleTap
         ) {
             powerManager.goToSleep(e.getEventTime())
@@ -77,4 +82,11 @@ class QQSGestureListener @Inject constructor(
         return false
     }
 
+    private fun isBouncerShowing(): Boolean {
+        return if (SceneContainerFlag.isEnabled) {
+            Overlays.Bouncer in sceneInteractor.get().currentOverlaysAsState
+        } else {
+            centralSurfaces.isBouncerShowing()
+        }
+    }
 }
