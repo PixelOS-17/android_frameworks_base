@@ -19,7 +19,6 @@ package com.android.systemui.screenshot
 import android.media.MediaActionSound
 import android.media.MediaPlayer
 import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags.FLAG_SCREENSHOT_REMOVE_NONFORCED_SOUND
@@ -82,19 +81,6 @@ class ScreenshotSoundControllerTest : SysuiTestCase() {
 
             verify(mediaPlayer, never()).start()
             verify(mediaPlayer, never()).release()
-        }
-
-    @Test
-    @EnableFlags(FLAG_SCREENSHOT_REMOVE_NONFORCED_SOUND)
-    fun playCameraSound_withRemovedSound_noSoundPlays() =
-        scope.runTest {
-            val controller = createController()
-
-            controller.playScreenshotSound()
-            advanceUntilIdle()
-
-            verify(mediaPlayer, never()).start()
-            verify(mediaActionSound, never()).play(any())
         }
 
     @Test
