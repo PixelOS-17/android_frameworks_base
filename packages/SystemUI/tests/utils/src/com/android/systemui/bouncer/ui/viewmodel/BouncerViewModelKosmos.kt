@@ -47,6 +47,7 @@ import com.android.systemui.user.domain.interactor.selectedUserInteractor
 import com.android.systemui.user.domain.interactor.userLockedInteractor
 import com.android.systemui.user.domain.interactor.userLogoutInteractor
 import com.android.systemui.user.ui.viewmodel.userSwitcherViewModel
+import com.android.systemui.util.settings.data.repository.userAwareSystemSettingsRepository
 import com.android.systemui.window.domain.interactor.windowRootViewBlurInteractor
 
 val Kosmos.bouncerUserActionsViewModel by Fixture {
@@ -113,6 +114,7 @@ val Kosmos.pinBouncerViewModelFactory by Fixture {
                 simBouncerInteractor = simBouncerInteractor,
                 keyguardKeyboardInteractor = keyguardKeyboardInteractor,
                 a11yInteractor = accessibilityInteractor,
+                systemSettingsRepository = userAwareSystemSettingsRepository,
                 isInputEnabled = isInputEnabled,
                 onIntentionalUserInput = onIntentionalUserInput,
                 authenticationMethod = authenticationMethod,
