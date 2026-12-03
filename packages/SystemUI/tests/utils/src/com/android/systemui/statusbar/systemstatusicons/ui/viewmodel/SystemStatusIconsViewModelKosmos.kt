@@ -73,6 +73,7 @@ import com.android.systemui.statusbar.systemstatusicons.tty.ui.viewmodel.ttyIcon
 import com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.vpnIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.wifiIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.zenmode.ui.viewmodel.zenModeIconViewModel
+import com.android.systemui.tuner.tunerService
 import com.android.systemui.volume.data.repository.fakeAudioRepository
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
@@ -93,6 +94,7 @@ val Kosmos.systemStatusIconsViewModelFactory by
                     systemStatusIconBlocklistInteractor = systemStatusIconBlocklistInteractor,
                     orderedIconSlotNamesInteractor = orderedIconSlotNamesInteractor,
                     externalSystemStatusIconInteractor = externalSystemStatusIconInteractor,
+                    tunerService = tunerService,
                     airplaneModeIconViewModel = airplaneModeIconViewModel,
                     bluetoothIconViewModel = bluetoothIconViewModel,
                     connectedDisplayIconViewModel = connectedDisplayIconViewModel,
