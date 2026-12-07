@@ -58,6 +58,7 @@ import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.util.mockito.whenever
 import com.android.systemui.util.settings.data.repository.userAwareSecureSettingsRepository
+import com.android.systemui.util.settings.data.repository.userAwareSystemSettingsRepository
 import com.android.systemui.util.time.fakeSystemClock
 import com.android.systemui.wallpapers.domain.interactor.wallpaperFocalAreaInteractor
 import com.google.common.truth.Truth.assertThat
@@ -463,6 +464,7 @@ class KeyguardTouchHandlingInteractorTest : SysuiTestCase() {
                 deviceEntryInteractor = kosmos.deviceEntryInteractor,
                 powerInteractor = kosmos.powerInteractor,
                 secureSettingsRepository = secureSettingsRepository,
+                systemSettingsRepository = kosmos.userAwareSystemSettingsRepository,
                 powerManager = powerManager,
                 systemClock = kosmos.fakeSystemClock,
                 pointerDeviceRepository = kosmos.pointerDeviceRepository,
