@@ -114,7 +114,15 @@ constructor(
     private val _userInfos = MutableStateFlow<List<UserInfo>?>(null)
     override val userInfos: Flow<List<UserInfo>> = _userInfos.filterNotNull()
 
+    // Read during boot, for example by QS tile availability checks, before refreshUsers() has
+    // loaded it.
     override var mainUserId: Int = UserHandle.USER_NULL
+        get() {
+            if (field == UserHandle.USER_NULL) {
+                manager.mainUser?.let { field = it.identifier }
+            }
+            return field
+        }
         private set
 
     override var lastSelectedNonGuestUserId: Int = UserHandle.USER_NULL
@@ -279,11 +287,6 @@ constructor(
                     .sortedBy { it.creationTime }
                     // The guest user is always last, regardless of creation time.
                     .sortedBy { it.isGuest }
-
-            if (mainUserId == UserHandle.USER_NULL) {
-                val mainUser = withContext(backgroundDispatcher) { manager.mainUser }
-                mainUser?.let { mainUserId = it.identifier }
-            }
         }
     }
 
