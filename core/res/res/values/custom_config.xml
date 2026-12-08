@@ -185,4 +185,8 @@
     <!-- Play Store fingerprint spoof when the config omits spoofVendingFinger.
          A saved value still wins. -->
     <bool name="config_defaultSpoofPlayStoreFingerprint">false</bool>
+
+    <!-- Whether the notification shade and Quick Settings bounce when a swipe or an
+         overscroll settles. When false, they settle without bouncing. -->
+    <bool name="config_enableShadeBounce">true</bool>
 </resources>
