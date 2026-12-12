@@ -16,34 +16,20 @@
 
 package com.android.compose.gesture
 
-import android.content.res.Resources
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.SpringSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.android.compose.gesture.effect.OverscrollDistanceConverter
 import com.android.compose.gesture.effect.TanhOverscrollDistanceConverter
-import com.android.internal.R
 import com.android.tunable.rememberSpatialSpringSpec
-
-private val isBounceEnabled by lazy {
-    Resources.getSystem().getBoolean(R.bool.config_enableShadeBounce)
-}
 
 /** Remembers the default spring for offset overscroll animations. */
 @Composable
 internal fun rememberTunableOffsetOverscrollSpring(): FiniteAnimationSpec<Float> {
     val overscrollGestureTunable by overscrollGestureTunableAsState()
-    val spring = overscrollGestureTunable.overscrollSpring.rememberSpatialSpringSpec<Float>()
-    return if (isBounceEnabled) {
-        spring
-    } else {
-        remember(spring) { SpringSpec(Spring.DampingRatioNoBouncy, spring.stiffness) }
-    }
+    return overscrollGestureTunable.overscrollSpring.rememberSpatialSpringSpec()
 }
 
 /** Creates a [OverscrollDistanceConverter] from this [OverscrollGestureTunable] configuration. */
@@ -66,14 +52,8 @@ fun OverscrollGestureTunable.createDynamicFlingSpringSpec(): DynamicFlingSpringS
     val sensitivity = dynamicFlingSpring.sensitivity.coerceIn(0.05f, 1f)
     val minDamping = dynamicFlingSpring.minDamping.coerceIn(0f, 1f)
     val maxDamping = dynamicFlingSpring.maxDamping.coerceIn(minDamping, 1f)
-    val damping =
-        if (isBounceEnabled) {
-            minDamping..maxDamping
-        } else {
-            Spring.DampingRatioNoBouncy..Spring.DampingRatioNoBouncy
-        }
 
-    return DynamicFlingSpringSpec(stiffness, sensitivity, damping)
+    return DynamicFlingSpringSpec(stiffness, sensitivity, minDamping..maxDamping)
 }
 
 private fun Density.createTanhDistanceConverter(
