@@ -2,14 +2,6 @@ package android.security.trickystore;
 
 import android.annotation.Hide;
 import android.hardware.security.keymint.Tag;
-import android.hardware.security.keymint.IKeyMintDevice;
-import android.os.IBinder;
-import android.os.ServiceManager;
-import android.os.VintfObject;
-import android.util.Xml;
-import org.xmlpull.v1.XmlPullParser;
-import java.io.File;
-import java.io.FileInputStream;
 import android.os.Build;
 import android.security.KeyStore2;
 import android.security.KeyStoreException;
@@ -18,6 +10,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Log;
 
+import com.android.internal.org.bouncycastle.asn1.ASN1Enumerated;
 import com.android.internal.org.bouncycastle.asn1.ASN1InputStream;
 import com.android.internal.org.bouncycastle.asn1.ASN1OctetString;
 import com.android.internal.org.bouncycastle.asn1.ASN1Sequence;
@@ -47,7 +40,6 @@ public final class AttestationUtils {
     // re-derived when the keybox changes. Persisted random values are not affected.
     private static volatile boolean sBootKeyFallback;
     private static volatile boolean sBootHashFallback;
-    private static volatile int sKeyMintAidlVersion;
 
     private AttestationUtils() {}
 
@@ -237,46 +229,60 @@ public final class AttestationUtils {
         return hash;
     }
 
-    public static void initBootHash() {
+    public static synchronized void initBootHash() {
         Log.i(TAG, "initBootHash: Starting boot hash initialization");
         byte[] hash = getBootHashFromProp();
         if (hash != null) {
-            sBootHash = hash;
-            Log.i(TAG, "initBootHash: Boot hash already set from prop: " + bytesToHex(hash));
-            return;
-        }
-        hash = readPersisted(HBK_FILE);
-        if (hash != null) {
-            sBootHash = hash;
-            Log.i(TAG, "initBootHash: Boot hash loaded from disk: " + bytesToHex(hash));
-            return;
-        }
-        Log.i(TAG, "initBootHash: No prop or disk state, attempting TEE extraction");
-        hash = extractBootHashFromTee();
-        if (hash != null) {
             sBootHashFallback = false;
             sBootHash = hash;
-            writePersisted(HBK_FILE, hash);
-            Log.i(TAG, "initBootHash: TEE extraction successful, setting prop");
+            Log.i(TAG, "initBootHash: Existing vbmeta digest property found");
+            return;
+        }
+
+        hash = readPersisted(HBK_FILE);
+        if (hash == null) {
+            Log.i(TAG, "initBootHash: No prop or disk state, attempting TEE extraction");
+            hash = extractBootHashFromTee();
+            if (hash != null) writePersisted(HBK_FILE, hash);
+        } else {
+            Log.i(TAG, "initBootHash: Boot hash loaded from disk: " + bytesToHex(hash));
+        }
+        sBootHashFallback = hash == null;
+        if (hash == null) {
+            Log.w(TAG, "initBootHash: No TEE digest, trying keybox-derived fallback");
+            hash = deriveBootHashFromKeybox();
+        }
+        if (hash == null) {
+            Log.w(TAG, "initBootHash: No keybox available, using per-boot random fallback");
+            hash = generateRandomBytes(32);
+        }
+
+        if (hash != null) {
+            sBootHash = hash;
+            Log.i(TAG, "initBootHash: hash extracted/generated, setting prop");
             setVbmetaDigestProp(bytesToHex(hash));
         } else {
-            hash = deriveBootHashFromKeybox();
-            if (hash != null) {
-                sBootHashFallback = true;
-                sBootHash = hash;
-                Log.w(TAG, "initBootHash: TEE extraction failed, using keybox-derived boot hash");
-            } else {
-                Log.e(TAG, "initBootHash: Failed to extract boot hash from TEE");
-            }
+            Log.e(TAG, "initBootHash: Failed to extract/generate boot hash");
         }
     }
 
     private static void setVbmetaDigestProp(String digest) {
+        final String prop = "ro.boot.vbmeta.digest";
+        if (digest == null || !digest.matches("[0-9a-fA-F]{64}")) {
+            Log.e(TAG, "Rejecting invalid verified-boot digest format");
+            return;
+        }
         try {
-            SystemProperties.set("ro.boot.vbmeta.digest", digest);
-            Log.i(TAG, "Set ro.boot.vbmeta.digest property to TEE boot hash");
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to set vbmeta.digest property", e);
+            SystemProperties.set(prop, digest.toLowerCase(java.util.Locale.ROOT));
+            String observed = SystemProperties.get(prop, "");
+            if (observed.equalsIgnoreCase(digest)) {
+                Log.i(TAG, "Verified-boot digest property update confirmed");
+            } else {
+                Log.e(TAG, "Verified-boot digest write returned but property read-back "
+                        + "did not match; length=" + observed.length());
+            }
+        } catch (RuntimeException e) {
+            Log.e(TAG, "Unable to publish TEE-provided digest to " + prop, e);
         }
     }
 
@@ -289,12 +295,13 @@ public final class AttestationUtils {
             // A stale probe must never influence the next probe's result.
             if (ks.containsAlias(alias)) ks.deleteEntry(alias);
 
+            byte[] challenge = generateRandomBytes(32);
             KeyPairGenerator kpg = KeyPairGenerator.getInstance(
                     KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore");
             KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(alias,
                     KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
                     .setDigests(KeyProperties.DIGEST_SHA256)
-                    .setAttestationChallenge(new byte[32])
+                    .setAttestationChallenge(challenge)
                     .build();
             kpg.initialize(spec);
             kpg.generateKeyPair();
@@ -308,7 +315,7 @@ public final class AttestationUtils {
             byte[] extValue = ((X509Certificate) chain[0]).getExtensionValue(
                     "1.3.6.1.4.1.11129.2.1.17");
             if (extValue == null) {
-                Log.w(TAG, "TEE probe leaf has no attestation extension");
+                Log.w(TAG, "TEE probe leaf lacks an attestation extension");
                 return null;
             }
 
@@ -318,32 +325,52 @@ public final class AttestationUtils {
                         new ASN1InputStream(octet.getOctets())) {
                     ASN1Sequence description = ASN1Sequence.getInstance(
                             descriptionStream.readObject());
-                    if (description.size() < 8) return null;
+                    if (description.size() < 8) {
+                        Log.w(TAG, "TEE probe produced an incomplete KeyDescription");
+                        return null;
+                    }
+                    int attestationLevel = ASN1Enumerated.getInstance(
+                            description.getObjectAt(1)).getValue().intValue();
+                    int keymasterLevel = ASN1Enumerated.getInstance(
+                            description.getObjectAt(3)).getValue().intValue();
+                    if ((attestationLevel != 1 && attestationLevel != 2)
+                            || (keymasterLevel != 1 && keymasterLevel != 2)) {
+                        Log.w(TAG, "TEE probe was not hardware attested, attestationLevel="
+                                + attestationLevel + ", keymasterLevel=" + keymasterLevel);
+                        return null;
+                    }
+                    byte[] attestedChallenge = ASN1OctetString.getInstance(
+                            description.getObjectAt(4)).getOctets();
+                    if (!MessageDigest.isEqual(challenge, attestedChallenge)) {
+                        Log.w(TAG, "TEE probe attestation challenge mismatch");
+                        return null;
+                    }
                     ASN1Sequence tee = ASN1Sequence.getInstance(description.getObjectAt(7));
                     for (int i = 0; i < tee.size(); i++) {
                         ASN1TaggedObject tagged = ASN1TaggedObject.getInstance(tee.getObjectAt(i));
                         if (tagged.getTagNo() != 704) continue;
                         ASN1Sequence rootOfTrust = ASN1Sequence.getInstance(
                                 tagged.getBaseObject());
-                        // The fourth RootOfTrust element is optional on older Keymaster.
                         if (rootOfTrust.size() < 4) {
-                            Log.i(TAG, "Older Keymaster attestation has no verifiedBootHash");
+                            Log.i(TAG, "TEE reports legacy RootOfTrust without verifiedBootHash");
                             return null;
                         }
                         byte[] hash = ASN1OctetString.getInstance(
                                 rootOfTrust.getObjectAt(3)).getOctets();
                         if (hash.length != 32) {
-                            Log.w(TAG, "Unexpected verifiedBootHash length: " + hash.length);
+                            Log.w(TAG, "TEE returned unexpected verifiedBootHash length: "
+                                    + hash.length);
                             return null;
                         }
+                        Log.i(TAG, "TEE probe returned a hardware-level verifiedBootHash");
                         return hash;
                     }
                 }
             }
-            Log.w(TAG, "TEE attestation did not expose a RootOfTrust");
+            Log.w(TAG, "TEE probe contained no RootOfTrust tag");
             return null;
         } catch (Exception e) {
-            Log.w(TAG, "TEE boot hash probe failed", e);
+            Log.w(TAG, "TEE boot hash probe failed; RKP provisioning may be unavailable", e);
             return null;
         } finally {
             if (ks != null) {
@@ -383,16 +410,9 @@ public final class AttestationUtils {
     }
 
     public static int getAttestVersion() {
-        final int sdkVersion = getSdkAttestVersion();
-        final int halVersion = getKeyMintAidlVersion();
-        if (halVersion > 0 && sdkVersion >= 100) {
-            return Math.min(sdkVersion, halVersion * 100);
-        }
-        final int firstApiLevel = SystemProperties.getInt("ro.product.first_api_level", -1);
-        if (firstApiLevel > 0) {
-            return apiLevelToAttestVersion(firstApiLevel);
-        }
-        return sdkVersion;
+        // The keybox signs this leaf. The device HAL does not, so a KeyMint 3
+        // manifest must not cap Android 17 at attestation version 300.
+        return getSdkAttestVersion();
     }
 
     public static int getKeymasterVersion() {
@@ -422,178 +442,6 @@ public final class AttestationUtils {
             default:
                 return apiLevel >= 37 ? 500 : 400;
         }
-    }
-
-    private static int getKeyMintAidlVersion() {
-        int cached = sKeyMintAidlVersion;
-        if (cached != 0) return cached;
-        synchronized (AttestationUtils.class) {
-            cached = sKeyMintAidlVersion;
-            if (cached != 0) return cached;
-
-            int declared = findDeclaredKeyMintVersion();
-            if (declared < 1) declared = findVintfKeyMintVersion();
-            final int running = findRunningKeyMintVersion();
-            final int detected = declared > 0
-                    ? (running > 0 ? Math.min(declared, running) : declared)
-                    : running;
-            if (detected > 0) {
-                sKeyMintAidlVersion = detected;
-                Log.i(TAG, "KeyMint default HAL version: VINTF=" + declared
-                        + ", runtime=" + running + ", effective=" + detected);
-                return detected;
-            }
-            sKeyMintAidlVersion = -1;
-            Log.w(TAG, "KeyMint HAL version unavailable; using Android SDK fallback");
-            return -1;
-        }
-    }
-
-    private static int findVintfKeyMintVersion() {
-        try {
-            String[] entries = VintfObject.getHalNamesAndVersions();
-            if (entries == null) return -1;
-            int version = -1;
-            for (String entry : entries) {
-                if (entry == null) continue;
-                String prefix = "android.hardware.security.keymint@";
-                if (!entry.startsWith(prefix)) continue;
-                try {
-                    int v = Integer.parseInt(entry.substring(prefix.length()));
-                    if (v > 0 && v < 100) version = minKnownVersion(version, v);
-                } catch (NumberFormatException ignored) {
-                    // Unversioned HAL entries are normal on older platforms.
-                }
-            }
-            return version;
-        } catch (RuntimeException | LinkageError e) {
-            Log.d(TAG, "Unable to query VINTF HAL versions", e);
-            return -1;
-        }
-    }
-
-    private static int findRunningKeyMintVersion() {
-        try {
-            IBinder binder = ServiceManager.checkService(
-                    "android.hardware.security.keymint.IKeyMintDevice/default");
-            if (binder == null) return -1;
-            IKeyMintDevice device = IKeyMintDevice.Stub.asInterface(binder);
-            int version = device.getInterfaceVersion();
-            return version > 0 && version < 100 ? version : -1;
-        } catch (Exception | LinkageError e) {
-            Log.d(TAG, "Unable to query runtime KeyMint HAL version", e);
-            return -1;
-        }
-    }
-
-    private static int findDeclaredKeyMintVersion() {
-        final String[] dirs = {
-                "/vendor/etc/vintf", "/odm/etc/vintf",
-                "/system/etc/vintf", "/system_ext/etc/vintf"
-        };
-        int version = -1;
-        for (String dir : dirs) {
-            version = minKnownVersion(version,
-                    readKeyMintVersionFromManifest(new File(dir, "manifest.xml")));
-
-            String sku = SystemProperties.get("ro.boot.product.hardware.sku", "");
-            if (!sku.isEmpty() && sku.matches("[A-Za-z0-9_.-]+")) {
-                version = minKnownVersion(version, readKeyMintVersionFromManifest(
-                        new File(dir, "manifest_" + sku + ".xml")));
-            }
-            File[] fragments = new File(dir, "manifest").listFiles();
-            if (fragments == null) continue;
-            for (File fragment : fragments) {
-                if (fragment.isFile() && fragment.getName().endsWith(".xml")) {
-                    version = minKnownVersion(version,
-                            readKeyMintVersionFromManifest(fragment));
-                }
-            }
-        }
-        return version;
-    }
-
-    private static int minKnownVersion(int a, int b) {
-        return a < 1 ? b : (b < 1 ? a : Math.min(a, b));
-    }
-
-    private static int readKeyMintVersionFromManifest(File file) {
-        if (!file.isFile()) return -1;
-        int found = -1;
-        try (FileInputStream stream = new FileInputStream(file)) {
-            XmlPullParser parser = Xml.newPullParser();
-            parser.setInput(stream, "UTF-8");
-            int halDepth = -1;
-            int interfaceDepth = -1;
-            boolean aidl = false;
-            String halName = null;
-            String versionText = null;
-            String interfaceName = null;
-            boolean defaultInstance = false;
-            boolean matched = false;
-            for (int event = parser.getEventType(); event != XmlPullParser.END_DOCUMENT;
-                    event = parser.next()) {
-                if (event == XmlPullParser.START_TAG) {
-                    String tag = parser.getName();
-                    if ("hal".equals(tag) && halDepth < 0) {
-                        halDepth = parser.getDepth();
-                        aidl = "aidl".equals(parser.getAttributeValue(null, "format"));
-                        halName = null;
-                        versionText = null;
-                        matched = false;
-                    } else if (aidl && halDepth > 0) {
-                        if ("interface".equals(tag)) {
-                            interfaceDepth = parser.getDepth();
-                            interfaceName = null;
-                            defaultInstance = false;
-                        } else if ("name".equals(tag)) {
-                            String value = parser.nextText().trim();
-                            if (interfaceDepth > 0) interfaceName = value;
-                            else if (parser.getDepth() == halDepth + 1) halName = value;
-                        } else if ("version".equals(tag)
-                                && parser.getDepth() == halDepth + 1) {
-                            versionText = parser.nextText().trim();
-                        } else if ("instance".equals(tag) && interfaceDepth > 0) {
-                            defaultInstance |= "default".equals(parser.nextText().trim());
-                        } else if ("fqname".equals(tag)) {
-                            String value = parser.nextText().trim();
-                            if (value.equals("IKeyMintDevice/default")
-                                    || value.endsWith("::IKeyMintDevice/default")) {
-                                matched = true;
-                            }
-                        }
-                    }
-                } else if (event == XmlPullParser.END_TAG) {
-                    String tag = parser.getName();
-                    if (interfaceDepth > 0 && "interface".equals(tag)
-                            && parser.getDepth() == interfaceDepth) {
-                        matched |= "IKeyMintDevice".equals(interfaceName) && defaultInstance;
-                        interfaceDepth = -1;
-                    } else if (halDepth > 0 && "hal".equals(tag)
-                            && parser.getDepth() == halDepth) {
-                        if (aidl && "android.hardware.security.keymint".equals(halName)
-                                && matched) {
-                            int parsed = 1; // AIDL VINTF defaults to version 1.
-                            if (versionText != null) {
-                                try {
-                                    parsed = Integer.parseInt(versionText);
-                                } catch (NumberFormatException e) {
-                                    parsed = -1;
-                                }
-                            }
-                            if (parsed > 0 && parsed < 100) {
-                                found = minKnownVersion(found, parsed);
-                            }
-                        }
-                        halDepth = -1;
-                        interfaceDepth = -1;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.d(TAG, "Unable to parse VINTF manifest " + file.getPath(), e);
-        }
-        return found;
     }
 
     /**

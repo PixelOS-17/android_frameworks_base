@@ -466,6 +466,7 @@ public class SpoofManager {
         setStagedProp(PIF_API_LEVEL_PROP, firstNonEmpty(
                 fields.get("*api_level"),
                 PixelDeviceRepository.resolveInitialSdkInt(
+                        mContext,
                         firstNonEmpty(fields.get("DEVICE"), head != null ? head[2] : null),
                         fields.get("DEVICE_INITIAL_SDK_INT"))));
         stageCustomProps(fields);
@@ -550,6 +551,9 @@ public class SpoofManager {
      * values.
      */
     public static boolean shouldOverrideSysprops(String processName) {
+        if (PlayIntegritySpoofService.gmsPropsDisabled()) {
+            return false;
+        }
         if (!DROIDGUARD_PROCESS.equals(processName)) {
             return false;
         }
@@ -846,24 +850,32 @@ public class SpoofManager {
     }
 
     public String getTrickyStoreTarget(int callingUid) {
-        if (!mActivated || !isTrickyStoreCaller(callingUid)) {
+        if (!servesTrickyStore(callingUid)) {
             return null;
         }
         return getCached(Settings.Secure.SPOOF_TRICKYSTORE_TARGET);
     }
 
     public String getTrickyStoreKeyBox(int callingUid) {
-        if (!mActivated || !isTrickyStoreCaller(callingUid)) {
+        if (!servesTrickyStore(callingUid)) {
             return null;
         }
         return getCached(Settings.Secure.SPOOF_TRICKYSTORE_KEYBOX);
     }
 
     public String getTrickyStorePatch(int callingUid) {
-        if (!mActivated || !isTrickyStoreCaller(callingUid)) {
+        if (!servesTrickyStore(callingUid)) {
             return null;
         }
         return getCached(Settings.Secure.SPOOF_TRICKYSTORE_PATCH);
+    }
+
+    private boolean servesTrickyStore(int callingUid) {
+        if (!mActivated || !isTrickyStoreCaller(callingUid)) {
+            return false;
+        }
+        return TrickyStoreService.isAttestationEnabled(
+                mResolver, UserHandle.getUserId(callingUid));
     }
 
     private boolean isPifCaller(int callingUid) {

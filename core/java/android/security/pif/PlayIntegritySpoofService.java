@@ -7,6 +7,7 @@ import android.app.IActivityManager;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
+import android.content.res.Resources;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Parcel;
@@ -89,10 +90,10 @@ public final class PlayIntegritySpoofService {
     // attestation done in AndroidKeyStoreSpi for a device that has one.
     private volatile boolean mSpoofProvider = false;
     private volatile boolean mSpoofSignature = false;
-    // Replaces the old all-or-nothing "spoofVendingBuild" boolean. This now matches
-    // upstream PlayIntegrityFork semantics: "0"/empty = disabled (default), "1"/"true" =
-    // spoof the configured FINGERPRINT field only, or any other value = use that literal
-    // string as a custom FINGERPRINT to serve to Play Store instead of the DroidGuard one.
+    // "0"/empty in the config disables the Play Store spoof, "1"/"true" uses the
+    // configured FINGERPRINT, and any other value is a literal FINGERPRINT for Play
+    // Store. When the config omits the key, config_defaultSpoofPlayStoreFingerprint
+    // is the default.
     private volatile String mSpoofVendingFinger = "0";
     // 0 = disabled, 1 = spoof Play Store's SDK_INT to 32, N > 1 = spoof it to N.
     // Never raises SDK_INT above the real one.
@@ -180,6 +181,7 @@ public final class PlayIntegritySpoofService {
         }
 
         try {
+            mSpoofVendingFinger = defaultVendingFinger();
             String trimmed = content.trim();
             if (trimmed.startsWith("{")) {
                 parseJson(content);
@@ -254,6 +256,7 @@ public final class PlayIntegritySpoofService {
             if (patch != null) mBuildFields.put("SECURITY_PATCH", patch);
         }
         final String sdk = PixelDeviceRepository.resolveInitialSdkInt(
+                ActivityThread.currentApplication(),
                 mBuildFields.get("DEVICE"), mBuildFields.get("DEVICE_INITIAL_SDK_INT"));
         if (sdk != null) mBuildFields.put("DEVICE_INITIAL_SDK_INT", sdk);
     }
@@ -360,6 +363,14 @@ public final class PlayIntegritySpoofService {
         }
     }
 
+    private static String defaultVendingFinger() {
+        if (Resources.getSystem().getBoolean(
+                com.android.internal.R.bool.config_defaultSpoofPlayStoreFingerprint)) {
+            return "1";
+        }
+        return "0";
+    }
+
     private static int parseVendingSdk(String value) {
         if ("true".equalsIgnoreCase(value)) return 1;
         try {
@@ -373,8 +384,17 @@ public final class PlayIntegritySpoofService {
         return DROIDGUARD_PACKAGE.equals(processName) || VENDING_PACKAGE.equals(processName);
     }
 
+    /**
+     * The Developer options switch, and root modules, set this to stop the
+     * Play Services and Play Store build spoof. Read on each check so a
+     * restarted process picks the new value up.
+     */
+    public static boolean gmsPropsDisabled() {
+        return SystemProperties.getBoolean("persist.sys.pihooks.disable.gms_props", false);
+    }
+
     public boolean shouldSpoof(String processName) {
-        if (!isTargetProcess(processName)) {
+        if (gmsPropsDisabled() || !isTargetProcess(processName)) {
             return false;
         }
         ensureLoaded();

@@ -104,6 +104,9 @@
    <!-- API URL to fetch PIF from -->
    <java-symbol type="string" name="config_pifUpdateUrl" />
 
+   <!-- Default GitHub repository for the Pixel fingerprint catalog -->
+   <java-symbol type="string" name="config_pifCatalogRepo" />
+
     <!-- Define device configs on boot -->
     <java-symbol type="array" name="global_device_configs_override" />
     <java-symbol type="array" name="device_configs_override" />
@@ -142,4 +145,5 @@
 
     <!-- Whether OverScroller reports flings to the "flingboost" service -->
     <java-symbol type="bool" name="config_flingBoost" id="0x0111f002" />
+    <java-symbol type="bool" name="config_defaultSpoofPlayStoreFingerprint" id="0x0111f003" />
 </resources>

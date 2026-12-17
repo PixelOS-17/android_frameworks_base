@@ -17,8 +17,12 @@ package android.security.trickystore;
 
 import android.annotation.Hide;
 import android.app.ActivityManager;
+import android.app.ActivityThread;
+import android.app.Application;
 import android.app.IActivityManager;
+import android.content.ContentResolver;
 import android.os.Binder;
+import android.provider.Settings;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
@@ -186,6 +190,25 @@ public class TrickyStoreService {
             sInstance.initialize();
         }
         return sInstance;
+    }
+
+    /** Attestation switch for {@code userId}. Does not create this service. */
+    public static boolean isAttestationEnabled(ContentResolver resolver, int userId) {
+        if (resolver == null) {
+            return false;
+        }
+        return TrickyStoreAttestation.isEnabled(id -> Settings.System.getStringForUser(
+                resolver, TrickyStoreAttestation.ENABLED_SETTING, id), userId);
+    }
+
+    /** This process's own user. False when the app or the setting cannot be read. */
+    public static boolean isAttestationEnabledForCurrentProcess() {
+        Application app = ActivityThread.currentApplication();
+        if (app == null) {
+            return false;
+        }
+        ContentResolver resolver = app.getContentResolver();
+        return isAttestationEnabled(resolver, resolver.getUserId());
     }
 
     public void initialize() {
@@ -713,10 +736,9 @@ public class TrickyStoreService {
             if (XPOSED_PACKAGES.contains(pkg)) continue;
             Mode mode = mPackageModes.get(pkg);
             if (mode == Mode.SKIP) continue;
-            if (mode == Mode.LEAF_HACK) return true;
-            // Only AUTO needs to know the TEE state. Probing it costs a real
-            // attested key generation, so don't do it for untargeted apps.
-            if (mode == Mode.AUTO && !isTeeBroken()) return true;
+            // Do not probe the TEE here. A failed probe skips the re-sign and
+            // hands the app its real chain until the next reboot.
+            if (mode == Mode.LEAF_HACK || mode == Mode.AUTO) return true;
         }
         return false;
     }
